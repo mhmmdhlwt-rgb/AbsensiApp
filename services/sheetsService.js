@@ -24,7 +24,7 @@
   }
   function isConfigured() {
     const u = getUrl();
-    return /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/i.test(u) || /^https?:\/\//i.test(u);
+    if (!u || /script\.google\.com\/macros\/(?:lil|userinterfaces)/i.test(u)) return false; return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(u) || (/^https:\/\/[^\s/]+/i.test(u) && !/script\.google\.com\/macros\/?$/i.test(u));
   }
 
   async function rpc(payload, timeoutMs = 15000) {

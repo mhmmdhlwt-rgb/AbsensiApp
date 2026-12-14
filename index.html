@@ -1017,7 +1017,9 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   }
   function isConfigured() {
     const u = getUrl();
-    return /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/i.test(u) || /^https?:\/\//i.test(u);
+    if (!u || /script\.google\.com\/macros\/(?:lil|userinterfaces)/i.test(u)) return false;
+    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(u) ||
+      (/^https:\/\/[^\s/]+/i.test(u) && !/script\.google\.com\/macros\/?$/i.test(u));
   }
 
   async function rpc(payload, timeoutMs = 15000) {
@@ -1370,6 +1372,134 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   window.FirestoreService = FirestoreService;
   console.log('[SheetsDB] Google Sheets Server Adapter v31 loaded.');
 })();
+(function SheetsSetupHelper() {
+  if (typeof window === 'undefined') return;
+  const APPS_SCRIPT_CODE = "/**\n * Pesantrenku \u2014 Google Sheets Server & Auto-Lock/Auto-Alpha Backend (v31)\n * \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n * Cara pasang:\n * 1. Buka Google Sheet \"Pesantrenku Database (Google Sheets Server)\"\n * 2. Klik menu: Ekstensi -> Apps Script\n * 3. Hapus kode bawaan, tempel seluruh isi file ini, lalu klik Simpan.\n * 4. Klik Terapkan (Deploy) -> Deployment Baru -> Jenis: Aplikasi Web\n *    - Jalankan sebagai: Saya (Me)\n *    - Yang memiliki akses: Siapa saja (Anyone)\n * 5. Salin URL Web App (https://script.google.com/macros/s/.../exec)\n * 6. Jalankan fungsi `setupAutoLockTrigger` 1x di editor Apps Script agar\n *    server otomatis mengunci kegiatan habis waktu & menandai Alpha setiap 5 menit\n *    meskipun semua HP/browser sedang tertutup.\n * 7. Tempel URL Web App di aplikasi Pesantrenku -> Pengaturan -> Server Google Sheets.\n */\n\nconst SPREADSHEET_ID = '1VRj_80pPxTmMA-YYmzx8hG_QAMEJ883WZ7BRaJMbPDQ';\nconst MEDIA_ROOT_FOLDER_NAME = 'Pesantrenku_Media';\nconst DEFAULT_TIMEZONE = 'Asia/Jakarta';\n\nconst DEDICATED_SCHEMAS = {\n  registry: ['tenant', 'id', 'nama', 'tipe', 'pin', 'createdAt', 'updatedAt', 'deleted', 'json'],\n  santri: ['tenant', 'id', 'nis', 'nama', 'kamar', 'aktif', 'updatedAt', 'deleted', 'json'],\n  kegiatan: ['tenant', 'id', 'nama', 'jamMulai', 'jamSelesai', 'hariAktif', 'aktif', 'updatedAt', 'deleted', 'json'],\n  subKeg: ['tenant', 'id', 'kgId', 'nama', 'jamMulai', 'jamSelesai', 'hariAktif', 'aktif', 'updatedAt', 'deleted', 'json'],\n  anggota: ['tenant', 'id', 'skId', 'sntId', 'updatedAt', 'deleted', 'json'],\n  sesi: ['tenant', 'id', 'tanggal', 'kgId', 'skId', 'status', 'locked', 'closedAt', 'updatedAt', 'deleted', 'json'],\n  absensi: ['tenant', 'id', 'sesiId', 'sntId', 'status', 'oleh', 'perizinanId', 'updatedAt', 'deleted', 'json'],\n  pelanggaran: ['tenant', 'id', 'sntId', 'sntNama', 'tanggal', 'pelanggaranJenis', 'status', 'autoSource', 'updatedAt', 'deleted', 'json'],\n  perizinan: ['tenant', 'id', 'sntId', 'tanggalMulai', 'tanggalSelesai', 'status', 'updatedAt', 'deleted', 'json'],\n  uzur: ['tenant', 'id', 'sntId', 'tanggal', 'aktif', 'updatedAt', 'deleted', 'json'],\n  catatanSakit: ['tenant', 'id', 'sntId', 'tanggal', 'status', 'updatedAt', 'deleted', 'json'],\n  users: ['tenant', 'id', 'nama', 'role', 'updatedAt', 'deleted', 'json'],\n  settings: ['tenant', 'id', 'updatedAt', 'deleted', 'json']\n};\n\nconst GENERIC_SCHEMA = ['tenant', 'store', 'id', 'updatedAt', 'deleted', 'json'];\nconst GENERIC_SHEET_NAME = 'data_store';\n\nfunction _getSS() {\n  try {\n    const active = SpreadsheetApp.getActiveSpreadsheet();\n    if (active) return active;\n  } catch (e) {}\n  return SpreadsheetApp.openById(SPREADSHEET_ID);\n}\n\nfunction _isDedicated(store) {\n  return Object.prototype.hasOwnProperty.call(DEDICATED_SCHEMAS, store);\n}\n\nfunction _getSheetForStore(store) {\n  const ss = _getSS();\n  const isDed = _isDedicated(store);\n  const name = isDed ? store : GENERIC_SHEET_NAME;\n  const headers = isDed ? DEDICATED_SCHEMAS[store] : GENERIC_SCHEMA;\n  let sh = ss.getSheetByName(name);\n  if (!sh) {\n    sh = ss.insertSheet(name);\n    sh.getRange(1, 1, 1, headers.length).setValues([headers]);\n    sh.setFrozenRows(1);\n  } else if (sh.getLastRow() === 0) {\n    sh.getRange(1, 1, 1, headers.length).setValues([headers]);\n    sh.setFrozenRows(1);\n  }\n  return { sh, headers, isDed };\n}\n\nfunction _jsonOut(obj) {\n  return ContentService\n    .createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction doGet(e) {\n  try {\n    const p = (e && e.parameter) ? e.parameter : {};\n    if (p.action === 'ping' || !p.action) {\n      const ss = _getSS();\n      return _jsonOut({\n        ok: true,\n        server: 'Pesantrenku Google Sheets Server',\n        version: 'v31',\n        spreadsheetName: ss.getName(),\n        spreadsheetId: ss.getId(),\n        serverNow: Date.now()\n      });\n    }\n    const payload = p.payload ? JSON.parse(p.payload) : p;\n    return _jsonOut(_dispatch(payload));\n  } catch (err) {\n    return _jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });\n  }\n}\n\nfunction doPost(e) {\n  try {\n    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';\n    const payload = JSON.parse(raw);\n    return _jsonOut(_dispatch(payload));\n  } catch (err) {\n    return _jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });\n  }\n}\n\nfunction _dispatch(req) {\n  const action = String(req.action || 'ping');\n  if (action === 'ping' || action === 'health') {\n    const ss = _getSS();\n    return {\n      ok: true,\n      server: 'Pesantrenku Google Sheets Server',\n      version: 'v31',\n      spreadsheetName: ss.getName(),\n      spreadsheetId: ss.getId(),\n      serverNow: Date.now()\n    };\n  }\n  if (action === 'get') return _handleGet(req);\n  if (action === 'query') return _handleQuery(req);\n  if (action === 'set' || action === 'patch') return _withLock(() => _handleSet(req));\n  if (action === 'delete') return _withLock(() => _handleDelete(req));\n  if (action === 'batch') return _withLock(() => _handleBatch(req));\n  if (action === 'uploadPhoto') return _handleUploadPhoto(req);\n  if (action === 'runAutoLock') return _withLock(() => autoLockExpiredSessionsServer(req.tenant || null));\n  throw new Error('Action tidak dikenal: ' + action);\n}\n\nfunction _withLock(fn) {\n  const lock = LockService.getScriptLock();\n  lock.waitLock(25000);\n  try {\n    return fn();\n  } finally {\n    try { lock.releaseLock(); } catch (e) {}\n  }\n}\n\nfunction _normalizeDoc(data, id) {\n  const obj = (data && typeof data === 'object') ? Object.assign({}, data) : {};\n  if (id && !obj.id) obj.id = String(id);\n  const now = Date.now();\n  if (obj._srvTs === '__SERVER_TIMESTAMP__') obj._srvTs = now;\n  if (obj.serverReceivedAt === '__SERVER_TIMESTAMP__') obj.serverReceivedAt = now;\n  return obj;\n}\n\nfunction _toRow(store, tenant, id, obj, headers, isDed) {\n  const jsonStr = JSON.stringify(obj);\n  return headers.map(col => {\n    if (col === 'tenant') return String(tenant || 'default');\n    if (col === 'store') return String(store || '');\n    if (col === 'id') return String(id || obj.id || '');\n    if (col === 'json') return jsonStr;\n    const v = obj[col];\n    if (v === undefined || v === null) return '';\n    if (typeof v === 'object') return JSON.stringify(v);\n    return v;\n  });\n}\n\nfunction _readStoreRows(tenant, store) {\n  const { sh, headers, isDed } = _getSheetForStore(store);\n  const lastRow = sh.getLastRow();\n  if (lastRow < 2) return [];\n  const values = sh.getRange(2, 1, lastRow - 1, headers.length).getValues();\n  const idxTenant = headers.indexOf('tenant');\n  const idxStore = headers.indexOf('store');\n  const idxId = headers.indexOf('id');\n  const idxJson = headers.indexOf('json');\n  const tStr = String(tenant || 'default');\n  const sStr = String(store || '');\n  const out = [];\n  for (let i = 0; i < values.length; i++) {\n    const r = values[i];\n    if (String(r[idxTenant] || '') !== tStr) continue;\n    if (!isDed && String(r[idxStore] || '') !== sStr) continue;\n    const id = String(r[idxId] || '');\n    if (!id) continue;\n    let doc = null;\n    try {\n      doc = r[idxJson] ? JSON.parse(String(r[idxJson])) : { id };\n    } catch (e) {\n      doc = { id };\n    }\n    if (!doc.id) doc.id = id;\n    out.push({ rowIndex: i + 2, id, data: doc });\n  }\n  return out;\n}\n\nfunction _handleGet(req) {\n  const tenant = String(req.tenant || 'default');\n  const store = String(req.store || '');\n  const id = String(req.id || '');\n  const rows = _readStoreRows(tenant, store);\n  const hit = rows.find(r => r.id === id);\n  return { ok: true, exists: !!hit, data: hit ? hit.data : null, serverNow: Date.now() };\n}\n\nfunction _cmpVal(a, b) {\n  if (a === b) return 0;\n  if (a === undefined || a === null) return -1;\n  if (b === undefined || b === null) return 1;\n  if (typeof a === 'number' && typeof b === 'number') return a - b;\n  return String(a).localeCompare(String(b));\n}\n\nfunction _matchFilter(doc, f) {\n  const val = doc[f.field];\n  const target = f.val;\n  switch (f.op) {\n    case '==': return val === target || String(val) === String(target);\n    case '!=': return val !== target && String(val) !== String(target);\n    case '<': return _cmpVal(val, target) < 0;\n    case '<=': return _cmpVal(val, target) <= 0;\n    case '>': return _cmpVal(val, target) > 0;\n    case '>=': return _cmpVal(val, target) >= 0;\n    case 'in': return Array.isArray(target) && target.some(t => t === val || String(t) === String(val));\n    case 'array-contains': return Array.isArray(val) && val.includes(target);\n    default: return true;\n  }\n}\n\nfunction _handleQuery(req) {\n  const tenant = String(req.tenant || 'default');\n  const store = String(req.store || '');\n  const filters = Array.isArray(req.filters) ? req.filters : [];\n  const orderBy = req.orderBy || null;\n  const orderDir = (req.orderDir === 'desc') ? -1 : 1;\n  const limit = req.limit ? Number(req.limit) : 0;\n  const startAfterId = req.startAfterId ? String(req.startAfterId) : null;\n\n  let items = _readStoreRows(tenant, store).map(r => r.data);\n  if (filters.length) {\n    items = items.filter(doc => filters.every(f => _matchFilter(doc, f)));\n  }\n  if (orderBy) {\n    items.sort((a, b) => _cmpVal(a[orderBy], b[orderBy]) * orderDir);\n  }\n  if (startAfterId) {\n    const idx = items.findIndex(x => String(x.id) === startAfterId);\n    if (idx >= 0) items = items.slice(idx + 1);\n  }\n  if (limit > 0 && items.length > limit) {\n    items = items.slice(0, limit);\n  }\n  return { ok: true, items, serverNow: Date.now() };\n}\n\nfunction _upsertInStore(tenant, store, id, data, merge, preserveSessionTargets) {\n  const { sh, headers, isDed } = _getSheetForStore(store);\n  const rows = _readStoreRows(tenant, store);\n  const hit = rows.find(r => r.id === String(id));\n  const incoming = _normalizeDoc(data, id);\n  let finalDoc;\n  if (hit && merge !== false) {\n    const patch = Object.assign({}, incoming);\n    if (preserveSessionTargets && store === 'sesi' && Array.isArray(hit.data.targetIds)) {\n      delete patch.targetIds;\n      delete patch.targetSnapshotVersion;\n      delete patch.targetCapturedAt;\n    }\n    finalDoc = Object.assign({}, hit.data, patch);\n  } else {\n    finalDoc = incoming;\n  }\n  finalDoc.id = String(id);\n  const rowVals = _toRow(store, tenant, id, finalDoc, headers, isDed);\n  if (hit) {\n    sh.getRange(hit.rowIndex, 1, 1, headers.length).setValues([rowVals]);\n  } else {\n    sh.appendRow(rowVals);\n  }\n  return finalDoc;\n}\n\nfunction _handleSet(req) {\n  const tenant = String(req.tenant || 'default');\n  const store = String(req.store || '');\n  const id = String(req.id || (req.data && req.data.id) || '');\n  if (!store || !id) throw new Error('store dan id wajib diisi');\n  const finalDoc = _upsertInStore(tenant, store, id, req.data || {}, req.merge !== false, req.preserveSessionTargets === true);\n  return { ok: true, data: finalDoc, serverNow: Date.now() };\n}\n\nfunction _handleDelete(req) {\n  const tenant = String(req.tenant || 'default');\n  const store = String(req.store || '');\n  const id = req.id ? String(req.id) : '';\n  const { sh } = _getSheetForStore(store);\n  const rows = _readStoreRows(tenant, store);\n  const toDelete = id ? rows.filter(r => r.id === id) : rows;\n  // Delete from bottom up to preserve row indices\n  toDelete.sort((a, b) => b.rowIndex - a.rowIndex).forEach(r => sh.deleteRow(r.rowIndex));\n  return { ok: true, deletedCount: toDelete.length, serverNow: Date.now() };\n}\n\nfunction _handleBatch(req) {\n  const ops = Array.isArray(req.ops) ? req.ops : [];\n  if (!ops.length) return { ok: true, count: 0, serverNow: Date.now() };\n\n  // Group by (tenant, store) for fast sheet operations\n  const groups = {};\n  ops.forEach(op => {\n    const key = String(op.tenant || 'default') + '::' + String(op.store || '');\n    if (!groups[key]) groups[key] = { tenant: String(op.tenant || 'default'), store: String(op.store || ''), ops: [] };\n    groups[key].ops.push(op);\n  });\n\n  let processed = 0;\n  Object.keys(groups).forEach(key => {\n    const g = groups[key];\n    const { sh, headers, isDed } = _getSheetForStore(g.store);\n    const existing = _readStoreRows(g.tenant, g.store);\n    const byId = {};\n    existing.forEach(r => { byId[r.id] = r; });\n\n    const toAppend = [];\n    const toDeleteRows = [];\n\n    g.ops.forEach(op => {\n      const id = String(op.id || (op.data && op.data.id) || '');\n      if (!id) return;\n      if (op.op === 'delete') {\n        if (byId[id]) {\n          toDeleteRows.push(byId[id].rowIndex);\n          delete byId[id];\n        }\n        processed++;\n      } else {\n        const hit = byId[id];\n        const incoming = _normalizeDoc(op.data || {}, id);\n        let finalDoc;\n        if (hit && op.merge !== false) {\n          const patch = Object.assign({}, incoming);\n          if (op.preserveSessionTargets && g.store === 'sesi' && Array.isArray(hit.data.targetIds)) {\n            delete patch.targetIds;\n            delete patch.targetSnapshotVersion;\n            delete patch.targetCapturedAt;\n          }\n          finalDoc = Object.assign({}, hit.data, patch);\n        } else {\n          finalDoc = incoming;\n        }\n        finalDoc.id = id;\n        const rowVals = _toRow(g.store, g.tenant, id, finalDoc, headers, isDed);\n        if (hit && hit.rowIndex > 0) {\n          sh.getRange(hit.rowIndex, 1, 1, headers.length).setValues([rowVals]);\n          hit.data = finalDoc;\n        } else {\n          toAppend.push(rowVals);\n          byId[id] = { rowIndex: -1, id, data: finalDoc };\n        }\n        processed++;\n      }\n    });\n\n    if (toAppend.length) {\n      const startRow = sh.getLastRow() + 1;\n      sh.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);\n    }\n    if (toDeleteRows.length) {\n      const uniq = Array.from(new Set(toDeleteRows)).sort((a, b) => b - a);\n      uniq.forEach(rIdx => sh.deleteRow(rIdx));\n    }\n  });\n\n  return { ok: true, count: processed, serverNow: Date.now() };\n}\n\nfunction _getOrCreateSubFolder(parent, name) {\n  const safe = String(name || 'default').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60) || 'default';\n  const it = parent.getFoldersByName(safe);\n  return it.hasNext() ? it.next() : parent.createFolder(safe);\n}\n\nfunction _handleUploadPhoto(req) {\n  const dataUrl = String(req.dataUrl || '');\n  const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);\n  if (!m) throw new Error('Format dataUrl tidak valid');\n  const mime = m[1] || 'image/jpeg';\n  const bytes = Utilities.base64Decode(m[2]);\n  const ext = mime.indexOf('png') >= 0 ? 'png' : 'jpg';\n  const filename = String(req.filename || ('foto_' + Date.now() + '.' + ext));\n\n  const rootIt = DriveApp.getFoldersByName(MEDIA_ROOT_FOLDER_NAME);\n  const root = rootIt.hasNext() ? rootIt.next() : DriveApp.createFolder(MEDIA_ROOT_FOLDER_NAME);\n  const tFolder = _getOrCreateSubFolder(root, req.tenant || 'default');\n  const kFolder = _getOrCreateSubFolder(tFolder, req.kind || 'media');\n\n  const blob = Utilities.newBlob(bytes, mime, filename);\n  const file = kFolder.createFile(blob);\n  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);\n  const url = 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1000';\n  return { ok: true, url, fileId: file.getId(), serverNow: Date.now() };\n}\n\n// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n// SERVER-SIDE AUTO-LOCK & AUTO-ALPHA ENGINE\n// Jalankan setupAutoLockTrigger() sekali di Apps Script editor.\n// Setiap 5 menit server otomatis mengunci kegiatan yang waktunya habis\n// dan menandai Alpha semua santri yang belum hadir (menghormati Uzur/Sakit/Izin).\n// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n\nfunction setupAutoLockTrigger() {\n  const triggers = ScriptApp.getProjectTriggers();\n  triggers.forEach(t => {\n    if (t.getHandlerFunction() === 'autoLockExpiredSessionsServer') {\n      ScriptApp.deleteTrigger(t);\n    }\n  });\n  ScriptApp.newTrigger('autoLockExpiredSessionsServer')\n    .timeBased()\n    .everyMinutes(5)\n    .create();\n  return 'Trigger autoLockExpiredSessionsServer aktif setiap 5 menit.';\n}\n\nfunction _parseTimeMin(str) {\n  const m = String(str || '').trim().match(/^(\\d{1,2})[:.](\\d{2})$/);\n  if (!m) return null;\n  const hh = Number(m[1]), mm = Number(m[2]);\n  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;\n  return hh * 60 + mm;\n}\n\nfunction _isShalatName(kgNama, skNama) {\n  const txt = (String(kgNama || '') + ' ' + String(skNama || '')).toLowerCase();\n  return /(shalat|sholat|solat|subuh|shubuh|dzuhur|zuhur|ashar|asar|maghrib|magrib|isya|jamaah|berjamaah|dhuha|tahajud|qiyamul)/i.test(txt);\n}\n\nfunction autoLockExpiredSessionsServer(onlyTenant) {\n  const tz = _getSS().getSpreadsheetTimeZone() || DEFAULT_TIMEZONE;\n  const now = new Date();\n  const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');\n  const nowHH = Number(Utilities.formatDate(now, tz, 'HH'));\n  const nowMM = Number(Utilities.formatDate(now, tz, 'mm'));\n  const nowMin = nowHH * 60 + nowMM;\n  const dayOfWeek = Number(Utilities.formatDate(now, tz, 'u')) % 7; // 0=Min..6=Sab\n\n  const regRows = _readStoreRows('global', 'registry');\n  const tenants = new Set();\n  if (onlyTenant) {\n    tenants.add(String(onlyTenant));\n  } else {\n    regRows.forEach(r => { if (r.id) tenants.add(String(r.id)); });\n    // Also discover tenants from kegiatan sheet\n    const kgSheet = _getSheetForStore('kegiatan').sh;\n    if (kgSheet.getLastRow() >= 2) {\n      const vals = kgSheet.getRange(2, 1, kgSheet.getLastRow() - 1, 1).getValues();\n      vals.forEach(v => { if (v[0]) tenants.add(String(v[0])); });\n    }\n  }\n\n  let totalLocked = 0;\n  let totalAlpha = 0;\n\n  tenants.forEach(tenant => {\n    const kgList = _readStoreRows(tenant, 'kegiatan').map(r => r.data).filter(x => !x.deleted && x.aktif !== false);\n    const skList = _readStoreRows(tenant, 'subKeg').map(r => r.data).filter(x => !x.deleted && x.aktif !== false);\n    const sntList = _readStoreRows(tenant, 'santri').map(r => r.data).filter(x => !x.deleted && x.aktif !== false);\n    const angList = _readStoreRows(tenant, 'anggota').map(r => r.data).filter(x => !x.deleted);\n    const sesList = _readStoreRows(tenant, 'sesi').map(r => r.data).filter(x => !x.deleted);\n    const absList = _readStoreRows(tenant, 'absensi').map(r => r.data).filter(x => !x.deleted);\n    const pelList = _readStoreRows(tenant, 'pelanggaran').map(r => r.data).filter(x => !x.deleted);\n    const iznList = _readStoreRows(tenant, 'perizinan').map(r => r.data).filter(x => !x.deleted);\n    const sktList = _readStoreRows(tenant, 'catatanSakit').map(r => r.data).filter(x => !x.deleted);\n    const uzrList = _readStoreRows(tenant, 'uzur').map(r => r.data).filter(x => !x.deleted);\n\n    const sntMap = {}; sntList.forEach(s => { sntMap[s.id] = s; });\n    const sesMap = {}; sesList.forEach(s => { sesMap[s.id] = s; });\n    const pelByAbs = {}; pelList.forEach(p => { if (p.absId) pelByAbs[p.absId] = p; });\n\n    const izinMap = {};\n    iznList.forEach(p => {\n      if (p.status === 'aktif' || p.status === 'disetujui') {\n        const start = String(p.tanggalMulai || p.tglMulai || '');\n        const end = String(p.tanggalSelesai || p.tglKembali || p.tglSelesai || '9999-12-31');\n        if ((!start || today >= start) && today <= end) izinMap[p.sntId] = p.id;\n      }\n    });\n    const sakitMap = {};\n    sktList.forEach(s => {\n      if (s.status === 'sakit' || s.status === 'aktif' || (!s.tanggalSembuh && s.status !== 'sembuh')) {\n        sakitMap[s.sntId] = true;\n      }\n    });\n    const uzurMap = {};\n    uzrList.forEach(u => {\n      if (u.aktif === true || u.status === 'aktif') uzurMap[u.sntId] = true;\n    });\n\n    const activeToday = (hariAktif) => {\n      if (!Array.isArray(hariAktif) || !hariAktif.length) return true;\n      return hariAktif.includes(dayOfWeek);\n    };\n\n    const batchOps = [];\n    const nowTs = Date.now();\n\n    const finalizeSession = (sid, tanggal, kgObj, skObj, targetIds) => {\n      let sx = sesMap[sid];\n      if (sx && (sx.locked === true || sx.autoLockSuppressed === true)) return;\n      const existingAbs = absList.filter(a => a.sesiId === sid);\n      const absBySnt = {};\n      existingAbs.forEach(a => { absBySnt[a.sntId] = a; });\n\n      const finalTargets = (sx && Array.isArray(sx.targetIds)) ? sx.targetIds : targetIds;\n      const isShalat = _isShalatName(kgObj && kgObj.nama, skObj && skObj.nama);\n\n      finalTargets.forEach(sntId => {\n        const rec = absBySnt[sntId];\n        if (rec && rec.status && rec.status !== 'none') return; // Sudah hadir/izin/sakit/uzur/terlambat/alpha\n        let finalStatus = 'alpha';\n        let finalOleh = 'Server Sheets (Auto \u2014 waktu habis)';\n        let finalPid = null;\n        if (isShalat && uzurMap[sntId]) {\n          finalStatus = 'uzur'; finalOleh = 'Server Sheets (Uzur aktif)';\n        } else if (sakitMap[sntId]) {\n          finalStatus = 'sakit'; finalOleh = 'Server Sheets (Catatan Sakit)';\n        } else if (izinMap[sntId]) {\n          finalStatus = 'izin'; finalOleh = 'Server Sheets (Perizinan)'; finalPid = izinMap[sntId];\n        }\n        const absId = 'abs_' + sid + '_' + sntId;\n        const updatedAbs = Object.assign({}, rec || { id: absId, sesiId: sid, sntId }, {\n          status: finalStatus,\n          oleh: finalOleh,\n          perizinanId: finalPid,\n          updatedAt: nowTs,\n          _srvTs: nowTs,\n          serverReceivedAt: nowTs\n        });\n        batchOps.push({ tenant, store: 'absensi', op: 'set', id: absId, data: updatedAbs, merge: true });\n\n        if (finalStatus === 'alpha') {\n          totalAlpha++;\n          if (!pelByAbs[absId]) {\n            const sn = sntMap[sntId];\n            const pelId = 'pel_auto_' + absId;\n            const newPel = {\n              id: pelId,\n              tipe: 'auto',\n              absId: absId,\n              sntId: sntId,\n              sntNama: (sn && sn.nama) || '-',\n              kgId: kgObj ? kgObj.id : '',\n              kgNama: (kgObj && kgObj.nama) || '-',\n              skId: skObj ? skObj.id : null,\n              skNama: (skObj && skObj.nama) || '',\n              tanggal: tanggal,\n              status: 'belum',\n              catatanHukuman: '',\n              fotoHukuman: '',\n              pelanggaranJenis: 'Alpha',\n              autoSource: 'waktu_habis_server',\n              createdAt: nowTs,\n              updatedAt: nowTs,\n              _srvTs: nowTs\n            };\n            batchOps.push({ tenant, store: 'pelanggaran', op: 'set', id: pelId, data: newPel, merge: true });\n            pelByAbs[absId] = newPel;\n          }\n        }\n      });\n\n      const lockedSesi = Object.assign({}, sx || {\n        id: sid,\n        tanggal: tanggal,\n        kgId: kgObj ? kgObj.id : '',\n        skId: skObj ? skObj.id : null,\n        targetIds: finalTargets,\n        createdAt: nowTs\n      }, {\n        locked: true,\n        status: 'selesai',\n        autoLockSuppressed: false,\n        closedAt: nowTs,\n        updatedAt: nowTs,\n        _srvTs: nowTs\n      });\n      batchOps.push({ tenant, store: 'sesi', op: 'set', id: sid, data: lockedSesi, merge: true, preserveSessionTargets: true });\n      totalLocked++;\n    };\n\n    // 1. Sub-kegiatan hari ini yang sudah lewat jamSelesai\n    skList.forEach(s => {\n      const parent = kgList.find(k => k.id === s.kgId);\n      if (!parent) return;\n      const startMin = _parseTimeMin(s.jamMulai || parent.jamMulai);\n      const endMin = _parseTimeMin(s.jamSelesai || parent.jamSelesai);\n      if (startMin === null || endMin === null) return;\n      const effHari = (Array.isArray(s.hariAktif) && s.hariAktif.length) ? s.hariAktif : parent.hariAktif;\n      if (!activeToday(effHari)) return;\n      const expired = (startMin <= endMin) ? (nowMin >= endMin) : (nowMin >= endMin && nowMin < startMin);\n      if (!expired) return;\n      const sid = 'ses_' + today + '_' + s.kgId + '_' + s.id;\n      const targets = angList.filter(a => a.skId === s.id && sntMap[a.sntId]).map(a => a.sntId);\n      finalizeSession(sid, today, parent, s, targets);\n    });\n\n    // 2. Kegiatan induk tanpa sub-kegiatan yang sudah lewat jamSelesai\n    kgList.forEach(k => {\n      const hasSub = skList.some(s => s.kgId === k.id);\n      if (hasSub) return;\n      const startMin = _parseTimeMin(k.jamMulai);\n      const endMin = _parseTimeMin(k.jamSelesai);\n      if (startMin === null || endMin === null) return;\n      if (!activeToday(k.hariAktif)) return;\n      const expired = (startMin <= endMin) ? (nowMin >= endMin) : (nowMin >= endMin && nowMin < startMin);\n      if (!expired) return;\n      const sid = 'ses_' + today + '_' + k.id;\n      const targets = sntList.map(x => x.id);\n      finalizeSession(sid, today, k, null, targets);\n    });\n\n    // 3. Sesi tanggal lampau (< today) yang belum dikunci\n    sesList.forEach(sx => {\n      if (sx.locked === true || sx.autoLockSuppressed === true) return;\n      if (!sx.tanggal || sx.tanggal >= today) return;\n      const parent = kgList.find(k => k.id === sx.kgId) || { id: sx.kgId, nama: '-' };\n      const skObj = sx.skId ? (skList.find(s => s.id === sx.skId) || { id: sx.skId, nama: '' }) : null;\n      const targets = sx.skId\n        ? angList.filter(a => a.skId === sx.skId && sntMap[a.sntId]).map(a => a.sntId)\n        : sntList.map(x => x.id);\n      finalizeSession(sx.id, sx.tanggal, parent, skObj, targets);\n    });\n\n    if (batchOps.length) {\n      _handleBatch({ ops: batchOps });\n    }\n  });\n\n  return { ok: true, lockedCount: totalLocked, alphaCount: totalAlpha, serverNow: Date.now() };\n}\n";
+  const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1VRj_80pPxTmMA-YYmzx8hG_QAMEJ883WZ7BRaJMbPDQ/edit';
+
+  function validateUrl(raw) {
+    const u = String(raw || '').trim();
+    if (!u) return { ok: false, msg: 'URL Web App masih kosong.' };
+    if (/script\.google\.com\/macros\/(?:lil|userinterfaces)/i.test(u)) {
+      return { ok: false, msg: 'URL tidak valid (bukan /exec). Deploy Web App Apps Script lalu salin URL berakhiran /exec.' };
+    }
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/i.test(u)) {
+      return { ok: false, msg: 'Format URL harus https://script.google.com/macros/s/.../exec' };
+    }
+    return { ok: true, url: u };
+  }
+
+  function syncPickerInput() {
+    const inp = document.getElementById('tp-sheets-url');
+    const st = document.getElementById('tp-sheets-status');
+    const cur = window.SheetsDB?.getUrl?.() || '';
+    if (inp && document.activeElement !== inp) inp.value = cur;
+    if (st) {
+      if (window.SheetsDB?.isConfigured?.()) {
+        st.innerHTML = '✅ Web App aktif: <span style="font-family:monospace;word-break:break-all">' + cur.replace(/</g,'&lt;') + '</span>';
+      } else {
+        st.innerHTML = '⚠️ Belum terhubung. Deploy <b>Code.gs</b> sebagai Web App (<i>Anyone</i>) lalu tempel URL <code>/exec</code>.';
+      }
+    }
+  }
+
+  async function saveFromTenantPicker() {
+    const inp = document.getElementById('tp-sheets-url');
+    const st = document.getElementById('tp-sheets-status');
+    const v = validateUrl(inp ? inp.value : '');
+    if (!v.ok) {
+      if (st) st.innerHTML = '<span style="color:#ef4444;font-weight:700">❌ ' + v.msg + '</span>';
+      return;
+    }
+    window.SheetsDB.setUrl(v.url);
+    if (st) st.innerHTML = '⏳ Menguji koneksi ke Google Sheets...';
+    try {
+      const res = await window.SheetsDB.ping();
+      if (st) st.innerHTML = '✅ Terhubung (' + (res.version || 'v31') + '). Memuat daftar tenant...';
+      if (typeof TenantPicker !== 'undefined' && TenantPicker.load) await TenantPicker.load();
+    } catch (e) {
+      if (st) st.innerHTML = '<span style="color:#ef4444">❌ Gagal tes: ' + String(e.message || e).replace(/</g,'&lt;') + '</span>';
+    }
+  }
+
+  function openCodeModal() {
+    const html = `
+      <div class="sh">📋 Kode Server Google Apps Script (Code.gs)</div>
+      <div class="sb" style="padding-bottom:84px">
+        <div style="font-size:11px;color:var(--t3);line-height:1.6;margin-bottom:10px">
+          1. Buka <a href="${SHEET_URL}" target="_blank" rel="noopener" style="color:var(--a1);font-weight:700">Google Sheet Database ↗</a> → <b>Extensions → Apps Script</b>.<br>
+          2. Salin kode di bawah ini ke <code>Code.gs</code>, simpan (Ctrl+S), lalu <b>Deploy → New deployment → Web app</b> (Execute as: <b>Me</b>, Who has access: <b>Anyone</b>).<br>
+          3. Salin URL <code>/exec</code> lalu tempel di kolom Web App.
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px">
+          <button type="button" class="bg2" style="flex:1" onclick="window.PesantrenkuSheetsSetup.copyCode()">📋 Salin Semua Kode</button>
+          <button type="button" style="padding:10px 12px;border-radius:12px;border:1.5px solid var(--dv);background:var(--su);color:var(--t1);font-size:11px;font-weight:700;cursor:pointer" onclick="window.PesantrenkuSheetsSetup.downloadCode()">⬇ Unduh Code.gs</button>
+          <button type="button" style="padding:10px 12px;border-radius:12px;border:1.5px solid rgba(239,68,68,.35);background:rgba(239,68,68,.08);color:#ef4444;font-size:11px;font-weight:700;cursor:pointer" onclick="window.PesantrenkuSheetsSetup.resetChromeCache()">🧹 Reset Cache</button>
+        </div>
+        <textarea id="gas-code-copy-area" readonly style="width:100%;height:260px;padding:10px;border-radius:12px;border:1.5px solid var(--dv);background:#0f172a;color:#e2e8f0;font-family:monospace;font-size:10px;line-height:1.45;box-sizing:border-box"></textarea>
+      </div>`;
+    if (typeof TenantPicker !== 'undefined' && document.getElementById('tenant-picker')?.style.display === 'block' && TenantPicker._saOS) {
+      TenantPicker._saOS(html);
+    } else if (typeof OS === 'function') {
+      OS(html);
+    }
+    setTimeout(() => {
+      const ta = document.getElementById('gas-code-copy-area');
+      if (ta) ta.value = APPS_SCRIPT_CODE;
+    }, 30);
+  }
+
+  async function copyCode() {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+      } else {
+        const ta = document.getElementById('gas-code-copy-area');
+        if (ta) { ta.select(); document.execCommand('copy'); }
+      }
+      if (typeof T === 'function') T('✅ Kode Code.gs berhasil disalin!');
+    } catch (e) {
+      if (typeof T === 'function') T('⚠️ Pilih teks di kotak lalu tekan Ctrl+C / Cmd+C');
+    }
+  }
+
+  function downloadCode() {
+    const blob = new Blob([APPS_SCRIPT_CODE], { type: 'application/javascript;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Code.gs';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  async function resetChromeCache() {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.unregister()));
+      }
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+    } catch (e) {}
+    location.replace(location.pathname + '?v=' + Date.now());
+  }
+
+  window.PesantrenkuSheetsSetup = {
+    APPS_SCRIPT_CODE,
+    validateUrl,
+    syncPickerInput,
+    saveFromTenantPicker,
+    openCodeModal,
+    copyCode,
+    downloadCode,
+    resetChromeCache
+  };
+})();
 
 </script>
 <!-- ============================================================ -->
@@ -1706,6 +1836,17 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
     <div style="font-family:var(--fd);font-size:20px;font-weight:900;color:var(--t1);margin-bottom:4px;text-align:center">Pilih Pesantren / Asrama</div>
     <div style="font-size:12px;color:var(--t3);margin-bottom:14px;text-align:center">Pilih yang sudah terdaftar, atau daftarkan yang baru</div>
     <div id="tp-header-extra" style="margin-bottom:10px;min-height:0"></div>
+    <div id="tp-sheets-bar" style="width:100%;max-width:380px;background:var(--su);border:1.5px solid var(--sub);border-radius:var(--r4);padding:12px;margin-bottom:12px;box-sizing:border-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+        <span style="font-size:11px;font-weight:800;color:var(--t1)">☁️ Server Google Sheets (Web App)</span>
+        <button type="button" onclick="window.PesantrenkuSheetsSetup&&PesantrenkuSheetsSetup.openCodeModal()" style="padding:4px 9px;border-radius:8px;border:1px solid rgba(13,181,127,.35);background:rgba(13,181,127,.12);color:var(--a1);font-size:10px;font-weight:700;cursor:pointer">📋 Kode Apps Script</button>
+      </div>
+      <div style="display:flex;gap:6px">
+        <input id="tp-sheets-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" style="flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1.5px solid var(--dv);background:var(--bg);color:var(--t1);font-size:11px">
+        <button type="button" onclick="window.PesantrenkuSheetsSetup&&PesantrenkuSheetsSetup.saveFromTenantPicker()" style="padding:8px 11px;border-radius:10px;border:none;background:var(--a1);color:#fff;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap">Simpan &amp; Muat</button>
+      </div>
+      <div id="tp-sheets-status" style="font-size:10px;color:var(--t3);margin-top:6px;line-height:1.45"></div>
+    </div>
     <div id="tp-list" style="width:100%;max-width:380px;display:flex;flex-direction:column;gap:9px">
       <div style="text-align:center;padding:20px 0;color:var(--t3);font-size:12px">&#x23F3; Memuat daftar...</div>
     </div>
@@ -12109,10 +12250,11 @@ const TenantPicker = {
       return;
     }
     try{
-      // Registry sekarang juga dilindungi Firebase Auth. Menunggu auth di
-      // sini menghilangkan race saat halaman pilih pesantren baru dibuka.
-      await _awaitFbAuth();
-      if(!_fbAuth?.currentUser)throw new Error('Firebase Anonymous Auth belum aktif.');
+      if(window.PesantrenkuSheetsSetup)window.PesantrenkuSheetsSetup.syncPickerInput();
+      if(!window.SheetsDB?.isConfigured?.()){
+        list.innerHTML=`<div style="text-align:center;padding:16px 10px;background:rgba(245,158,11,.08);border:1.5px solid rgba(245,158,11,.28);border-radius:var(--r3);color:#92400e;font-size:12px;line-height:1.55">⚠️ URL Web App Apps Script (<code>/exec</code>) belum terpasang di Chrome.<br>Tempel URL di kotak di atas lalu klik <b>Simpan &amp; Muat</b>, atau klik <b>Kode Apps Script</b> untuk menyalin skrip server.</div>`;
+        return;
+      }
       const snap=await _fsDB.collection('registry').orderBy('createdAt','asc').get();
       const items=[];
       snap.forEach(d=>items.push(Object.assign({id:d.id},d.data())));
@@ -12149,7 +12291,8 @@ const TenantPicker = {
         </div>`;
       }).join('');
     }catch(e){
-      list.innerHTML=`<div style="text-align:center;padding:20px 0;color:#ef4444;font-size:12px">⚠️ Gagal memuat daftar.<br><span style="text-decoration:underline;cursor:pointer;color:var(--a1)" onclick="TenantPicker.load()">Coba lagi</span></div>`;
+      const errMsg=(e&&e.message)?e.message:String(e||'Gagal memuat daftar');
+      list.innerHTML=`<div style="text-align:center;padding:18px 12px;background:rgba(239,68,68,.08);border:1.5px solid rgba(239,68,68,.25);border-radius:var(--r3);color:#ef4444;font-size:12px;line-height:1.55">⚠️ Gagal memuat daftar tenant: ${esc(errMsg)}<br><span style="text-decoration:underline;cursor:pointer;color:var(--a1)" onclick="TenantPicker.load()">Coba lagi</span> · <span style="text-decoration:underline;cursor:pointer;color:var(--t2)" onclick="window.PesantrenkuSheetsSetup&&PesantrenkuSheetsSetup.openCodeModal()">Kode Apps Script</span></div>`;
     }
   },
   _enterSuperAdmin(){
@@ -17472,7 +17615,15 @@ window.FBSync = FBSync;
     async _saveAndTestSheetsUrl(){
       const inp = document.getElementById('sheets-url-inp');
       const box = document.getElementById('sheets-server-status');
-      const url = (inp?.value || '').trim();
+      const rawUrl = (inp?.value || '').trim();
+      if (rawUrl && window.PesantrenkuSheetsSetup) {
+        const chk = window.PesantrenkuSheetsSetup.validateUrl(rawUrl);
+        if (!chk.ok) {
+          if (box) box.innerHTML = `<div class="gc" style="padding:10px;font-size:11px;color:#991b1b;background:rgba(239,68,68,.1)">❌ ${esc(chk.msg)}</div>`;
+          return;
+        }
+      }
+      const url = rawUrl;
       window.SheetsDB.setUrl(url);
       if (!url) {
         if (box) box.innerHTML = '<div class="gc" style="padding:10px;font-size:11px;color:#b45309">URL dikosongkan. Aplikasi berjalan dalam mode lokal (offline).</div>';
@@ -23950,6 +24101,7 @@ window.FBSync = FBSync;
               <button class="bg2 bw" onclick="window.PesantrenkuPhase11.openQuickCreateOwner()">👤 Buat Akun Pengasuh Sekarang</button>
               <button style="padding:11px 12px;border-radius:var(--r3);border:1.5px solid var(--dv);background:var(--su);color:var(--t1);font-size:12px;font-weight:700;cursor:pointer;width:100%" onclick="PesantrenkuModules.cekServer()">☁️ Hubungkan / Cek Server Google Sheets</button>
               <button style="padding:10px 12px;border-radius:var(--r3);border:1.5px solid var(--dv);background:transparent;color:var(--t2);font-size:11px;font-weight:600;cursor:pointer;width:100%" onclick="TenantPicker.show()">🔄 Pilih / Daftar Pesantren Lain</button>
+              <button style="padding:10px 12px;border-radius:var(--r3);border:1.5px solid rgba(13,181,127,.35);background:rgba(13,181,127,.08);color:var(--a1);font-size:11px;font-weight:700;cursor:pointer;width:100%" onclick="window.PesantrenkuSheetsSetup&&PesantrenkuSheetsSetup.openCodeModal()">📋 Lihat / Salin Kode Apps Script (Code.gs)</button>
             </div>
           </div>`;
         return;
@@ -26249,585 +26401,6 @@ window.FBSync = FBSync;
       else window.location.assign(url);
     } catch (e) {
       if (popup) popup.close();
-      T('❌ Gagal menyiapkan laporan sakit: ' + (e.message || e));
-    }
-  };
-
-  App._popSakitHariIni = async function () {
-    const today = _todayLocal();
-    const [sakitAll, perAll, santri] = await Promise.all([DB.ga('catatanSakit'), DB.ga('perizinan'), DB.ga('santri')]);
-    const byId = mapBy(santri, 'id');
-    const utama = (sakitAll || []).filter(s => s && !s.deleted && s.status === 'belum_sembuh' && s.tglMulai <= today)
-      .map(s => ({ id:s.id, source:'catatanSakit', sn:byId[s.sntId], mulai:s.tglMulai, diagnosis:s.diagnosis, penanganan:s.penanganan }));
-    const known = new Set(utama.map(x => x.sn?.id));
-    const legacy = (perAll || []).filter(p => p && !p.deleted && this._isSakitIzin?.(p) && p.status === 'disetujui' && p.tglMulai <= today && p.tglSelesai >= today && p.sakitStatus !== 'sembuh' && !known.has(p.sntId))
-      .map(p => ({ id:p.id, source:'legacy', sn:byId[p.sntId], mulai:p.tglMulai, diagnosis:p.alasan || p.tipeIzin, penanganan:'' }));
-    const list = utama.concat(legacy).filter(x => x.sn).sort((a,b) => String(a.mulai || '').localeCompare(String(b.mulai || '')));
-    OS(`<div class="sh">🤒 Santri Sakit Hari Ini (${list.length})</div><div class="sb" style="padding-bottom:32px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:11px"><div style="font-size:10px;color:var(--t3)">Tanggal: ${today}</div><button onclick="App._shareSakitHariIni()" style="padding:7px 10px;border-radius:100px;border:none;background:#25d366;color:#fff;font-size:10px;font-weight:800;cursor:pointer">💬 Bagikan WhatsApp</button></div>${list.length ? list.map(row => { const hari = App._hitungHariSakit(row.mulai); return `<div style="padding:10px 0;border-bottom:1px solid var(--dv)"><div style="display:flex;gap:9px;align-items:flex-start"><div style="width:32px;height:32px;border-radius:50%;background:rgba(245,158,11,.14);display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0">🤒</div><div style="flex:1;min-width:0;cursor:pointer" onclick="${row.source === 'catatanSakit' ? `App._detailCatatanSakit('${row.id}')` : `CS();App.nav('izn')`}"><div style="font-size:13px;font-weight:800;color:var(--t1)">${esc(row.sn.nama || '-')}</div><div style="font-size:10px;color:var(--t3)">${esc(row.sn.kamar || '-')} · mulai ${esc(row.mulai || '-')} · hari ke-${hari}</div>${row.diagnosis ? `<div style="font-size:10px;color:#b45309;margin-top:3px">🩺 ${esc(row.diagnosis)}</div>` : ''}${row.penanganan ? `<div style="font-size:10px;color:var(--t3);margin-top:2px">💊 ${esc(row.penanganan)}</div>` : ''}</div></div>${row.source === 'catatanSakit' ? `<div style="display:flex;gap:6px;margin:8px 0 0 41px"><button onclick="App._addSakitProgress('${row.id}')" style="padding:6px 9px;border-radius:100px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.28);color:#b45309;font-size:9px;font-weight:800;cursor:pointer">＋ Progres</button><button onclick="App._shareSakitDetail('${row.id}')" style="padding:6px 9px;border-radius:100px;background:rgba(37,211,102,.1);border:1px solid rgba(37,211,102,.28);color:#15803d;font-size:9px;font-weight:800;cursor:pointer">💬 Detail</button></div>` : ''}</div>`; }).join('') : '<div class="empty" style="padding:22px 0"><div class="es">Tidak ada santri yang masih sakit. 🎉</div></div>'}</div>`);
-  };
-
-  // Ringkasan progres terakhir langsung tampak pada kartu sakit. Detail
-  // lengkap tetap berada di popup agar daftar tidak menjadi berat.
-  App._hydrateSakitCardTimelines = async function () {
-    const cards = Array.from(document.querySelectorAll('[data-sakit-card]'));
-    if (!cards.length) return;
-    const result = await Promise.all(cards.map(async card => ({
-      card,
-      rows:await App._sakitProgressList(card.dataset.sakitCard)
-    })));
-    result.forEach(({card, rows}) => {
-      if (!card.isConnected || card.querySelector('.sakit-progress-preview')) return;
-      const latest = rows[rows.length - 1];
-      const preview = document.createElement('div');
-      preview.className = 'sakit-progress-preview';
-      preview.style.cssText = 'margin-top:7px;padding-top:7px;border-top:1px dashed var(--dv);font-size:9px;line-height:1.4;color:var(--t3)';
-      preview.textContent = latest
-        ? '⌁ Progres terakhir · ' + humanDateTime(latest.tanggal, latest.waktu, latest.createdAt) + ' · ' + asText(latest.judul || 'Penanganan') + ': ' + asText(latest.isi || '-').slice(0,96)
-        : '⌁ Belum ada progres tambahan — tap ＋ Progres Penanganan untuk memperbarui kondisi.';
-      card.appendChild(preview);
-    });
-  };
-  const originalRenderIzn = App.renderIzn;
-  if (typeof originalRenderIzn === 'function') {
-    App.renderIzn = async function (...args) {
-      const result = await originalRenderIzn.apply(this, args);
-      this._hydrateSakitCardTimelines().catch(e => console.warn('[Sakit] hydrate timeline error:', e));
-      return result;
-    };
-  }
-
-  async function ensureAttendanceSessionBeforeOpen(kgId, skId, date) {
-    const sid = 'ses_' + date + '_' + kgId + (skId ? '_' + skId : '');
-    const existing = await DB.g('sesi', sid).catch(() => null);
-    if (existing && !existing.deleted) return existing;
-    try { await FBSync.pullAttendanceMasters({ force:true }); }
-    catch (e) { console.warn('[Attendance] master refresh unavailable:', e?.message || e); }
-    const afterPull = await DB.g('sesi', sid).catch(() => null);
-    if (afterPull && !afterPull.deleted) return afterPull;
-    const k = await DB.g('kegiatan', kgId).catch(() => null);
-    const sk = skId ? await DB.g('subKeg', skId).catch(() => null) : null;
-    if (k?.aktif === false || sk?.aktif === false) return null;
-    const result = await FBSync.ensureAttendanceSession({ id:sid, tanggal:date, kgId, skId:skId || null, status:'draft', createdAt:Date.now(), locked:false });
-    if (!result.confirmed && !S._attendanceQueueNotice) {
-      S._attendanceQueueNotice = true;
-      T('📥 Sesi tersimpan aman di perangkat; akan diunggah otomatis saat koneksi tersedia.', 4200);
-    }
-    return result.session;
-  }
-
-  const startFactories = {
-    qSesi: args => ({ kgId:args[0], skId:null, date:_todayLocal() }),
-    qSubSesi: args => ({ skId:args[0], kgId:args[1], date:_todayLocal() }),
-    qSesiDash: args => ({ kgId:args[0], skId:null, date:_todayLocal() }),
-    qSubSesiDash: args => ({ skId:args[0], kgId:args[1], date:_todayLocal() })
-  };
-  Object.entries(startFactories).forEach(([name, make]) => {
-    const original = App[name];
-    if (typeof original !== 'function' || original.__attendanceSessionGuard) return;
-    const guarded = async function (...args) {
-      const info = make(args);
-      if (info.kgId) await ensureAttendanceSessionBeforeOpen(info.kgId, info.skId, info.date);
-      return original.apply(this, args);
-    };
-    guarded.__attendanceSessionGuard = true;
-    App[name] = guarded;
-  });
-
-  const originalAbsNavDate = App._absNavDate;
-  if (typeof originalAbsNavDate === 'function') {
-    App._absNavDate = async function (dir) {
-      const current = window._absCurSesi;
-      if (current && S._adminMode === true) {
-        const dt = new Date(String(current.tanggal || '') + 'T00:00:00');
-        if (!Number.isNaN(dt.getTime())) {
-          dt.setDate(dt.getDate() + Number(dir || 0));
-          const target = dt.getFullYear() + '-' + String(dt.getMonth()+1).padStart(2,'0') + '-' + String(dt.getDate()).padStart(2,'0');
-          await ensureAttendanceSessionBeforeOpen(current.kgId, S._skId || current.skId || null, target);
-        }
-      }
-      return originalAbsNavDate.apply(this, arguments);
-    };
-  }
-
-  App._renderAttendanceSyncBadge = function (sid) {
-    const host = document.querySelector('#abs-body > div');
-    if (!host || S._sesiId !== sid) return;
-    let badge = document.getElementById('attendance-sync-badge');
-    if (!badge) {
-      badge = document.createElement('div');
-      badge.id = 'attendance-sync-badge';
-      badge.setAttribute('aria-live', 'polite');
-      badge.style.cssText = 'margin:-2px 0 8px;font-size:9px;font-weight:700;text-align:right';
-      host.prepend(badge);
-    }
-    const update = (tries=0) => {
-      if (!badge.isConnected || S._sesiId !== sid) return;
-      const pendingAbs = FBSync.getPendingCount?.('absensi', item => item.obj?.sesiId === sid) || 0;
-      const pendingSesi = FBSync.getPendingCount?.('sesi', item => item.id === sid) || 0;
-      const pending = pendingAbs + pendingSesi;
-      if (!navigator.onLine) {
-        badge.style.color = '#b45309';
-        badge.textContent = '📥 Offline · perubahan tersimpan aman di perangkat';
-      } else if (pending) {
-        badge.style.color = 'var(--a1)';
-        badge.textContent = '☁️ Mengunggah ' + pending + ' perubahan absensi…';
-      } else {
-        badge.style.color = 'var(--a1)';
-        badge.textContent = '✓ Absensi tersinkron';
-      }
-      if (pending && tries < 24) setTimeout(() => update(tries + 1), 750);
-    };
-    update();
-  };
-
-  const originalRenderAbs = App.renderAbs;
-  if (typeof originalRenderAbs === 'function') {
-    App.renderAbs = async function (...args) {
-      const result = await originalRenderAbs.apply(this, args);
-      this._renderAttendanceSyncBadge(args[0]);
-      return result;
-    };
-  }
-  ['setSt','allHadir','allNone','lockSesi'].forEach(name => {
-    const original = App[name];
-    if (typeof original !== 'function' || original.__attendanceBadgeGuard) return;
-    const wrapped = async function (...args) {
-      const result = await original.apply(this, args);
-      setTimeout(() => App._renderAttendanceSyncBadge(S._sesiId), 0);
-      return result;
-    };
-    wrapped.__attendanceBadgeGuard = true;
-    App[name] = wrapped;
-  });
-})();
-</script>
-</body>
-</html>
-ama = (await DB.g('settings', 'asrama'))?.value || '';
-        const insertHtml = `<div class="sec-l" style="margin-bottom:7px;margin-top:14px">Identitas</div>
-        <div class="sc3" style="margin-bottom:14px">
-          <div class="sr2" onclick="App.editSet('asrama','Nama Pondok/Asrama','${escJ(asrama)}')">
-            <div class="si4">🏠</div><div class="st3"><div class="sl3">Nama Panggilan Pondok/Asrama</div><div class="sv">${esc(asrama || 'Belum diisi')}</div></div><div class="sa">→</div>
-          </div>
-        </div>`;
-        sb.insertAdjacentHTML('afterbegin', insertHtml);
-      }
-    };
-  }
-
-  console.log('[Phase12] Onboarding flow loaded. Splash → Welcome → Setup Wizard → Login.');
-})();
-
-</script>
-
-<script>
-/* Rekap/export bulan lama: pastikan data bulan yang dipilih sudah tersedia
-   sebelum fungsi lama membaca IndexedDB. */
-(function(){
-  const ensureMonth = async (year, month) => {
-    if (!navigator.onLine || !FBSync?.pullRekapMonthFull) return true;
-    T('⏳ Memuat data absensi bulan terpilih…', 5000);
-    await FBSync.pullRekapMonthFull(year, month);
-    return true;
-  };
-  const wrapExp = name => {
-    const original=Exp?.[name];
-    if(!original || original._monthDataGuard)return;
-    const wrapped=async function(year,month,...args){
-      try{await ensureMonth(year,month);}catch(e){console.warn('[Export] month data pull error:',e);T('❌ Export dibatalkan: data bulan belum lengkap dari cloud.',5000);return;}
-      return original.call(this,year,month,...args);
-    };
-    wrapped._monthDataGuard=true;
-    Exp[name]=wrapped;
-  };
-  ['exportRekapScopeBulanan','exportArsipAbsensiBulanan','exportRekapKegiatanBulanan','exportAlphaBulanan'].forEach(wrapExp);
-  ['_salinBulanan','_laporRekBulanan'].forEach(name=>{
-    const original=App?.[name];
-    if(!original || original._monthDataGuard)return;
-    const wrapped=async function(...args){
-      const year=name==='_laporRekBulanan'&&Number.isInteger(args[0])?args[0]:S.rkYear;
-      const month=name==='_laporRekBulanan'&&Number.isInteger(args[1])?args[1]:S.rkMonth;
-      try{await ensureMonth(year,month);}catch(e){console.warn('[Rekap] month data pull error:',e);T('⚠️ Data bulan belum lengkap dari cloud.',5000);return;}
-      return original.apply(this,args);
-    };
-    wrapped._monthDataGuard=true;
-    App[name]=wrapped;
-  });
-})();
-</script>
-
-<script>
-/* Phase 12B: Color Theme System + Dashboard Logo + App Icon */
-'use strict';
-(function () {
-  const THEMES = [
-    { id: 'emerald', name: 'Emerald', desc: 'Sage + Warm Gold', colors: ['#5cba94','#4ca888','#b8945e'] },
-    { id: 'sapphire', name: 'Sapphire', desc: 'Sky Blue + Silver', colors: ['#6ba0f5','#5b8def','#94a3b8'] },
-    { id: 'amethyst', name: 'Amethyst', desc: 'Lavender + Mauve', colors: ['#ab8ef0','#9d7ce0','#b4a0d4'] },
-    { id: 'sunset', name: 'Sunset', desc: 'Peach + Buttercream', colors: ['#f0a868','#e8945a','#e4b87a'] },
-    { id: 'ocean', name: 'Ocean', desc: 'Teal + Aqua Mist', colors: ['#5cc0d4','#4ab0c4','#7ccfdc'] },
-    { id: 'rose', name: 'Rose', desc: 'Blush + Antique Rose', colors: ['#d48898','#c87a8a','#d4a0a8'] },
-    { id: 'forest', name: 'Forest', desc: 'Sage + Olive', colors: ['#7aa068','#6b8e5a','#9caa7a'] },
-    { id: 'indigo', name: 'Indigo', desc: 'Indigo + Periwinkle', colors: ['#7888d0','#6878c0','#9098d0'] },
-    { id: 'sand', name: 'Sand', desc: 'Desert + Terracotta', colors: ['#c09860','#b08850','#c8a878'] },
-  ];
-  const ORNAMENTS = [
-    { id: 'star', name: 'Bintang Islamic', icon: '✦' },
-    { id: 'arabesque', name: 'Arabesque', icon: '❀' },
-    { id: 'lattice', name: 'Lattice', icon: '◈' },
-    { id: 'dots', name: 'Titik', icon: '⋮' },
-    { id: 'waves', name: 'Gelombang', icon: '〜' },
-    { id: 'none', name: 'Polos', icon: '□' },
-  ];
-  window.COLOR_THEMES = THEMES;
-  window.COLOR_ORNAMENTS = ORNAMENTS;
-
-  // Apply saved color theme
-  window.applyColorTheme = function (themeId) {
-    if (!themeId) themeId = localStorage.getItem('color_theme') || 'emerald';
-    if (document.documentElement) document.documentElement.setAttribute('data-color-theme', themeId);
-    localStorage.setItem('color_theme', themeId);
-  };
-  // Apply on load
-  applyColorTheme();
-
-  // Theme picker sheet
-  window.PesantrenkuPhase12.showThemePicker = function () {
-    const current = localStorage.getItem('color_theme') || 'emerald';
-    const cards = THEMES.map(t => {
-      const isActive = t.id === current;
-      const swatches = t.colors.map(c => `<div style="width:24px;height:24px;border-radius:50%;background:${c};border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.15)"></div>`).join('');
-      return `<div onclick="PesantrenkuPhase12.setColorTheme('${t.id}')" style="display:flex;align-items:center;gap:10px;padding:12px;border:2px solid ${isActive ? 'var(--a1)' : 'var(--dv)'};border-radius:var(--r3);margin-bottom:8px;cursor:pointer;background:${isActive ? 'var(--gs)' : 'var(--su)'};transition:all .2s">
-        <div style="display:flex;gap:-4px">${swatches}</div>
-        <div style="flex:1"><div style="font-size:13px;font-weight:700;color:var(--t1)">${t.name}</div><div style="font-size:10px;color:var(--t3)">${t.desc}</div></div>
-        ${isActive ? '<div style="font-size:16px;color:var(--a1)">✓</div>' : ''}
-      </div>`;
-    }).join('');
-    OS('<div class="sh">🎨 Tema Warna</div><div class="sb" style="padding-bottom:70px"><div style="font-size:11px;color:var(--t3);margin-bottom:12px;line-height:1.5">Pilih tema warna aplikasi. Tema akan diterapkan ke seluruh aplikasi.</div>' + cards + '</div>');
-  };
-  window.PesantrenkuPhase12.showOrnamentPicker = function () {
-    const current = localStorage.getItem('ornament') || 'star';
-    const cards = ORNAMENTS.map(o => {
-      const isActive = o.id === current;
-      return '<div onclick="PesantrenkuPhase12.setOrnament(\'' + o.id + '\')" style="display:flex;align-items:center;gap:10px;padding:12px;border:2px solid ' + (isActive ? 'var(--a1)' : 'var(--dv)') + ';border-radius:var(--r3);margin-bottom:8px;cursor:pointer;background:' + (isActive ? 'var(--gs)' : 'var(--su)') + '">'
-        + '<span style="font-size:20px;width:32px;text-align:center">' + o.icon + '</span>'
-        + '<div style="flex:1"><div style="font-size:13px;font-weight:700;color:var(--t1)">' + o.name + '</div></div>'
-        + (isActive ? '<div style="font-size:16px;color:var(--a1)">✓</div>' : '')
-        + '</div>';
-    }).join('');
-    OS('<div class="sh">✦ Ornamen & Pattern</div><div class="sb" style="padding-bottom:70px"><div style="font-size:11px;color:var(--t3);margin-bottom:12px;line-height:1.5">Pilih pola ornamen latar samar. Pola ini tampil sangat halus di seluruh aplikasi.</div>' + cards + '</div>');
-  };
-  window.PesantrenkuPhase12.setOrnament = function (ornamentId) {
-    if (ornamentId === 'star') {
-      document.documentElement.removeAttribute('data-ornament');
-    } else {
-      document.documentElement.setAttribute('data-ornament', ornamentId);
-    }
-    localStorage.setItem('ornament', ornamentId);
-    T('✺ Ornamen diperbarui.');
-    CS();
-  };
-  // Apply saved ornament on load
-  (function(){
-    const o = localStorage.getItem('ornament');
-    if (o && o !== 'star') {
-      if (document.documentElement) document.documentElement.setAttribute('data-ornament', o);
-    }
-  })();
-
-  window.PesantrenkuPhase12.setColorTheme = function (themeId) {
-    applyColorTheme(themeId);
-    T('✅ Tema "' + (THEMES.find(t => t.id === themeId)?.name || themeId) + '" diterapkan.');
-    CS();
-    // Re-render settings if on settings page
-    if (S.page === 'set' && typeof App.renderSet === 'function') App.renderSet();
-  };
-
-  console.log('[Phase12B] Color theme system loaded. Current: ' + (localStorage.getItem('color_theme') || 'emerald'));
-})();
-</script>
-<script>
-/* Audit final: jaga entry point yang masih berasal dari modul lama.
-   UI boleh berubah antar-phase, tetapi aksi tulis selalu harus melewati
-   matriks role yang sama pada implementasi terakhir. */
-(function () {
-  const App = window.App;
-  if (!App || typeof window._checkEdit !== 'function') return;
-  const wrap = (module, label, names) => names.forEach(name => {
-    const original = App[name];
-    if (typeof original !== 'function' || original.__roleAuditGuard) return;
-    const guarded = function (...args) {
-      if (!window._checkEdit(module, label)) return;
-      return original.apply(this, args);
-    };
-    guarded.__roleAuditGuard = true;
-    App[name] = guarded;
-  });
-
-  wrap('kegiatan', 'kegiatan dan anggota', [
-    'addKg','_saveKg','editKg','delKg','_doDelKg','moveKg',
-    'addSub','_saveSub','editSub','delSub','_doDelSub','moveSub',
-    'toggleKgAktif','toggleSubAktif','kelola','_togAng','_addSntToKeg',
-    '_doAddSntToKeg','_doMoveSntToKeg','_toggleSntKegGroup','_editSntKegGroup',
-    '_editCatatan','_saveCatatan'
-  ]);
-  wrap('absensi', 'data absensi', [
-    'setSt','_doSt','allHadir','allNone','lockSesi','_doLock',
-    '_rkEditAbsensi','_rkEditSubAbsensi'
-  ]);
-  wrap('santri', 'data santri', [
-    '_sntDelBulk','__doBulkDel','_hapusFotoSnt','_triggerFotoSnt',
-    '_onFotoSnt','_addSntToKeg','_doAddSntToKeg','_doMoveSntToKeg'
-  ]);
-  wrap('perizinan', 'data perizinan', [
-    '_addIzinManual','_saveIzinManual','_tandaiKembali','_batalkanIzin',
-    '_doBatalkanIzin','_perpanjangIzin','_savePerpanjangIzin','_revertKembali'
-  ]);
-  wrap('sakit', 'catatan kesehatan', [
-    '_addCatKesehatan','_saveCatKesehatan','_editCatKesehatan',
-    '_delCatKesehatan','_doDelCatKesehatan','_setSakitStatus',
-    '_confirmSembuh','_doConfirmSembuh','_revertSakitSembuh'
-  ]);
-
-  // Alias lama dari cache PWA tidak boleh dapat melewati pembatas mode admin.
-  App._toggleAdmin = function (...args) {
-    if (typeof App._toggleAdminMode === 'function') return App._toggleAdminMode(...args);
-    T('🔒 Mode Admin belum siap. Muat ulang aplikasi.');
-  };
-})();
-</script>
-<script>
-/*
-  Operasional v21
-  - sesi absensi memakai snapshot peserta yang dikonfirmasi server bila online
-  - progres sakit adalah dokumen catatanSantri append-only, bukan array pada
-    catatan sakit, agar dua HP tidak bisa saling menimpa timeline
-  - laporan sakit hari ini dapat dibagikan ke WhatsApp
-*/
-(function () {
-  const App = window.App;
-  if (!App || !window.DB) return;
-
-  const canEditSakit = action =>
-    typeof window._checkEdit !== 'function' || window._checkEdit('sakit', action || 'catatan sakit');
-  const asText = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
-  const dateOnly = value => {
-    if (!value) return '';
-    const raw = String(value);
-    return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0,10) : raw;
-  };
-  const humanDateTime = (date, time, fallbackTs) => {
-    const d = dateOnly(date) || (fallbackTs ? new Date(fallbackTs).toLocaleDateString('id-ID') : '-');
-    return d + (time ? ' · ' + time : '');
-  };
-
-  App._sakitProgressList = async function (sakitId) {
-    if (!sakitId) return [];
-    let rows = [];
-    try { rows = await DB.by('catatanSantri', 'sourceSakitId', sakitId); }
-    catch (e) { rows = []; }
-    // Fallback untuk cache sangat lama yang belum mendapat upgrade indeks.
-    if (!Array.isArray(rows)) rows = [];
-    return rows
-      .filter(row => row && !row.deleted && row.sourceSakitId === sakitId && row.tipe === 'sakit_progress')
-      .sort((a,b) => String(a.tanggal || '').localeCompare(String(b.tanggal || '')) ||
-        String(a.waktu || '').localeCompare(String(b.waktu || '')) || Number(a.createdAt || 0) - Number(b.createdAt || 0));
-  };
-
-  App._addSakitProgress = async function (sakitId) {
-    if (!canEditSakit('menambah progres penanganan')) return;
-    const sakit = await DB.g('catatanSakit', sakitId);
-    if (!sakit) { T('Catatan sakit tidak ditemukan.'); return; }
-    if (sakit.status !== 'belum_sembuh') { T('Progres hanya dapat ditambahkan saat status masih sakit.'); return; }
-    const sn = await DB.g('santri', sakit.sntId);
-    const today = _todayLocal();
-    S._sakitProgressFoto = null;
-    S._sakitProgressId = sakitId;
-    const fotoInp = document.getElementById('foto-inp-sakit-progress');
-    if (fotoInp) fotoInp.value = '';
-    OS(`<div class="sh">＋ Progres Penanganan</div><div class="sb" style="padding-bottom:92px">
-      <div style="padding:10px 12px;margin-bottom:13px;border-radius:var(--r3);background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.2);font-size:11px;color:#92400e;line-height:1.5"><strong>${esc(sn?.nama || '-')}</strong> · sakit sejak ${esc(sakit.tglMulai || '-')}<br>Tambahkan setiap tindakan baru agar riwayat penanganan tetap berurutan.</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="fg"><label class="fl">Tanggal</label><input class="fi" id="sakit-progres-tanggal" type="date" value="${today}"></div><div class="fg"><label class="fl">Jam (opsional)</label><input class="fi" id="sakit-progres-waktu" type="time"></div></div>
-      <div class="fg"><label class="fl">Jenis Penanganan</label><select class="fsel" id="sakit-progres-judul"><option value="Pemberian obat">Pemberian obat</option><option value="Pemeriksaan / kontrol">Pemeriksaan / kontrol</option><option value="Dibawa ke rumah sakit">Dibawa ke rumah sakit</option><option value="Rawat inap / observasi">Rawat inap / observasi</option><option value="Pemantauan kondisi">Pemantauan kondisi</option><option value="Penanganan lain">Penanganan lain</option></select></div>
-      <div class="fg"><label class="fl">Rincian Progres *</label><textarea class="fi" id="sakit-progres-isi" rows="4" style="resize:none" placeholder="Contoh: diberi paracetamol, suhu 38,2°C; dirujuk ke Klinik ...; kondisi setelah tindakan ..."></textarea></div>
-      <div class="fg"><label class="fl">Lampiran Foto (opsional)</label><button type="button" style="width:100%;padding:11px;border-radius:var(--r3);background:var(--su);border:1.5px dashed var(--dv);font-size:12px;color:var(--t3);cursor:pointer" onclick="document.getElementById('foto-inp-sakit-progress').click()">📷 Ambil / Pilih Foto Penanganan</button><div id="sakit-progres-foto-preview" style="margin-top:7px"></div></div>
-      <button class="bg2 bw" onclick="App._saveSakitProgress('${sakitId}')">Simpan Progres</button>
-    </div>`);
-  };
-
-  App._onFotoSakitProgress = async function (inp) {
-    const file=inp?.files?.[0];
-    if(!file)return;
-    T('Memproses lampiran foto...');
-    try{
-      const src=await this._uploadPhoto(file,'sakit-progress',S._sakitProgressId||'umum',900,0.86);
-      S._sakitProgressFoto=src;
-      const pv=document.getElementById('sakit-progres-foto-preview');
-      if(pv)pv.innerHTML=`<div style="display:flex;align-items:center;gap:8px"><img src="${src}" style="width:76px;height:76px;border-radius:9px;object-fit:cover"><button type="button" style="border:none;background:transparent;color:#ef4444;font-size:10px;font-weight:700;cursor:pointer" onclick="S._sakitProgressFoto=null;document.getElementById('sakit-progres-foto-preview').innerHTML=''">Hapus foto</button></div>`;
-      T('✅ Foto progres ditambahkan.');
-    }catch(e){T('❌ Gagal memproses foto: '+(e.message||e));}
-  };
-
-  App._saveSakitProgress = async function (sakitId) {
-    if (!canEditSakit('menyimpan progres penanganan')) return;
-    const sakit = await DB.g('catatanSakit', sakitId);
-    if (!sakit || sakit.status !== 'belum_sembuh') { T('Catatan sakit sudah tidak aktif.'); return; }
-    const tanggal = document.getElementById('sakit-progres-tanggal')?.value || _todayLocal();
-    const waktu = document.getElementById('sakit-progres-waktu')?.value || '';
-    const judul = asText(document.getElementById('sakit-progres-judul')?.value || 'Penanganan');
-    const isi = asText(document.getElementById('sakit-progres-isi')?.value || '');
-    if (!isi) { T('Rincian progres penanganan wajib diisi.'); return; }
-    const now = Date.now();
-    const id = 'sakit_progress_' + sakitId + '_' + now + '_' + Math.random().toString(36).slice(2,6);
-    // Dokumen sendiri per progres: append-only. Tidak ada array/properti
-    // timeline bersama yang dapat tertimpa oleh perangkat lain.
-    await DB.p('catatanSantri', {
-      id, sntId:sakit.sntId, tipe:'sakit_progress', sumber:'catatanSakit',
-      sourceSakitId:sakitId, tanggal, waktu: waktu || null, judul, isi,
-      lampiran:S._sakitProgressFoto||null,
-      createdAt:now, updatedAt:now, oleh:S.user?.nama || 'Musyrifah'
-    });
-    S._sakitProgressFoto=null;
-    S._sakitProgressId=null;
-    CS();
-    T(navigator.onLine ? '✅ Progres disimpan dan diunggah.' : '📥 Progres tersimpan aman; akan diunggah saat online.');
-    await this._detailCatatanSakit(sakitId);
-    if (S.page === 'izn') this.renderIzn().catch(() => {});
-  };
-
-  function sakitTimelineEntries(sakit, progress) {
-    const awal = {
-      tanggal:sakit.tglMulai,
-      waktu:'',
-      judul:'Catatan sakit dibuat',
-      isi:[sakit.diagnosis ? 'Keluhan: ' + sakit.diagnosis : '', sakit.penanganan ? 'Penanganan awal: ' + sakit.penanganan : ''].filter(Boolean).join('\n'),
-      oleh:sakit.createdBy || '-',
-      lampiran:sakit.lampiran || null,
-      createdAt:sakit.createdAt || 0,
-      initial:true
-    };
-    return [awal].concat(progress || []);
-  }
-  function sakitTimelineHtml(sakit, progress) {
-    const entries = sakitTimelineEntries(sakit, progress);
-    return `<div style="margin-top:13px;border-top:1px solid var(--dv);padding-top:11px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><div style="font-size:10px;font-weight:800;color:var(--t3);text-transform:uppercase;letter-spacing:.45px">🧾 Timeline Penanganan</div><div style="font-size:9px;color:var(--t4)">${Math.max(0, entries.length-1)} progres tambahan</div></div>${entries.map((entry, i) => `<div style="display:grid;grid-template-columns:16px 1fr;gap:8px;padding-bottom:${i === entries.length-1 ? 0 : 11}px"><div style="position:relative;display:flex;justify-content:center"><div style="width:10px;height:10px;margin-top:3px;border-radius:50%;background:${entry.initial ? '#d97706' : 'var(--a1)'};border:2px solid ${entry.initial ? 'rgba(245,158,11,.22)' : 'rgba(13,181,127,.2)'};box-sizing:content-box;z-index:1"></div>${i === entries.length-1 ? '' : '<div style="position:absolute;top:17px;bottom:-2px;width:2px;background:var(--dv)"></div>'}</div><div style="min-width:0"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><div style="font-size:11px;font-weight:800;color:var(--t1)">${esc(entry.judul || 'Penanganan')}</div><div style="font-size:9px;color:var(--t4);white-space:nowrap">${esc(humanDateTime(entry.tanggal, entry.waktu, entry.createdAt))}</div></div>${entry.isi ? `<div style="white-space:pre-wrap;font-size:11px;color:var(--t2);line-height:1.45;margin-top:3px">${esc(entry.isi)}</div>` : ''}${entry.lampiran ? `<img src="${entry.lampiran}" alt="Lampiran progres" style="width:92px;height:76px;object-fit:cover;border-radius:8px;margin-top:7px;cursor:pointer" onclick="App._viewFotoCat('${entry.lampiran}')">` : ''}<div style="font-size:9px;color:var(--t4);margin-top:3px">${entry.initial ? 'Dicatat oleh' : 'Ditambahkan oleh'}: ${esc(entry.oleh || '-')}</div></div></div>`).join('')}</div>`;
-  }
-
-  App._detailCatatanSakit = async function (id) {
-    if (navigator.onLine && FBSync.pullSakitProgress) {
-      await FBSync.pullSakitProgress(id).catch(e => console.warn('[Sakit] progress pull error:', e?.message || e));
-    }
-    const [sakit, progress] = await Promise.all([DB.g('catatanSakit', id), this._sakitProgressList(id)]);
-    if (!sakit) { T('Catatan sakit tidak ditemukan.'); return; }
-    S._openSakitDetailId = id;
-    const sn = await DB.g('santri', sakit.sntId);
-    const isAktif = sakit.status === 'belum_sembuh';
-    const hariSakit = this._hitungHariSakit(sakit.tglMulai);
-    const statusBadge = isAktif
-      ? '<span style="font-size:10px;font-weight:800;padding:3px 9px;border-radius:100px;background:rgba(245,158,11,.12);color:#b45309;border:1px solid rgba(245,158,11,.35)">🤒 Belum Sembuh</span>'
-      : '<span style="font-size:10px;font-weight:800;padding:3px 9px;border-radius:100px;background:rgba(13,181,127,.12);color:var(--a1);border:1px solid rgba(13,181,127,.35)">✅ Sudah Sembuh</span>';
-    const wali = String(sn?.waliWA || '').replace(/\D/g, '');
-    const waliBtn = wali ? `<button type="button" onclick="App._shareSakitWali('${id}')" style="width:100%;padding:10px;border-radius:var(--r3);background:linear-gradient(135deg,#25d366,#1ebe5d);color:#fff;font-size:11px;font-weight:800;border:none;text-align:center;cursor:pointer">💬 Kirim ke Wali</button>` : '';
-    const akhir = !isAktif && sakit.sembuhAt ? `<div style="border-top:1px solid var(--dv);padding-top:9px;margin-top:9px;font-size:10px;color:var(--a1);font-weight:700">✅ Sembuh pada ${esc(new Date(sakit.sembuhAt).toLocaleString('id-ID'))}</div>` : '';
-    OS(`<div class="sh">🤒 Detail Catatan Sakit</div><div class="sb" style="padding-bottom:98px">
-      <div style="background:var(--su);border:1.5px solid ${isAktif ? 'rgba(245,158,11,.25)' : 'rgba(13,181,127,.22)'};border-radius:var(--r3);padding:13px;backdrop-filter:blur(16px)">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div style="width:40px;height:40px;border-radius:50%;background:rgba(245,158,11,.14);display:flex;align-items:center;justify-content:center;font-size:18px">🤒</div><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:800;color:var(--t1)">${esc(sn?.nama || '-')}</div><div style="font-size:10px;color:var(--t3);margin-top:2px">${esc(sn?.kamar || '-')}</div></div>${statusBadge}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px"><div><div style="font-size:9px;color:var(--t3)">Mulai sakit</div><div style="font-weight:800;color:var(--t1);margin-top:2px">${esc(sakit.tglMulai || '-')}</div></div><div><div style="font-size:9px;color:var(--t3)">Durasi</div><div style="font-weight:800;color:var(--t1);margin-top:2px">${isAktif ? hariSakit + ' hari' : 'Selesai'}</div></div></div>
-        <div style="border-top:1px solid var(--dv);padding-top:9px;margin-top:10px"><div style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">🩺 Diagnosis / Keluhan</div><div style="font-size:12px;color:var(--t1);line-height:1.5">${esc(sakit.diagnosis || '-')}</div></div>
-        ${sakit.penanganan ? `<div style="border-top:1px solid var(--dv);padding-top:9px;margin-top:9px"><div style="font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">💊 Penanganan Awal</div><div style="font-size:12px;color:var(--t2);line-height:1.5">${esc(sakit.penanganan)}</div></div>` : ''}
-        ${sakit.lampiran ? `<div style="margin-top:10px"><img src="${sakit.lampiran}" style="width:100%;max-height:200px;border-radius:var(--r2);object-fit:cover" onclick="App._viewFotoCat('${sakit.lampiran}')"></div>` : ''}
-        ${sakitTimelineHtml(sakit, progress)}
-        ${akhir}
-      </div>
-      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px">
-        ${isAktif ? `<button style="flex:1;padding:11px;border-radius:var(--r3);background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.28);color:#b45309;font-size:11px;font-weight:800;cursor:pointer" onclick="App._addSakitProgress('${id}')">＋ Tambah Progres</button><button style="padding:11px 12px;border-radius:var(--r3);background:var(--grad);color:#fff;font-size:11px;font-weight:800;border:none;cursor:pointer" onclick="CS();App._confirmSembuh('${id}')">✅ Sembuh</button>` : ''}
-        <button style="padding:11px 12px;border-radius:var(--r3);background:rgba(37,211,102,.1);border:1px solid rgba(37,211,102,.28);color:#15803d;font-size:11px;font-weight:800;cursor:pointer" onclick="App._shareSakitDetail('${id}')">💬 Bagikan</button>
-        <button style="padding:11px 12px;border-radius:var(--r3);background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.22);color:#7c3aed;font-size:11px;font-weight:800;cursor:pointer" onclick="App._editCatatanSakit('${id}')">✏️ Edit</button>
-      </div>
-      ${waliBtn ? `<div style="margin-top:8px">${waliBtn}</div>` : ''}
-    </div>`);
-  };
-
-  App._buildSakitShareText = async function (items, audience) {
-    const today = _todayLocal();
-    const intro = audience === 'wali'
-      ? 'Assalamu\'alaikum, berikut perkembangan kesehatan ananda.'
-      : '*🤒 LAPORAN SANTRI SAKIT*\n_' + _appN() + '_\n📅 ' + today + '\n━━━━━━━━━━━━━━━━';
-    const blocks = (items || []).map((item, index) => {
-      const sakit = item.sakit || item;
-      const sn = item.sn || {};
-      const progress = item.progress || [];
-      const head = (items || []).length > 1 ? '\n' + (index + 1) + '. *' + asText(sn.nama || '-') + '*' : '\n*' + asText(sn.nama || '-') + '*';
-      const lines = [head, '🏠 Kamar: ' + asText(sn.kamar || '-'), '📌 Status: *' + (sakit.status === 'belum_sembuh' ? 'Masih sakit' : 'Sudah sembuh') + '*', '📅 Mulai: ' + asText(sakit.tglMulai || '-')];
-      if (sakit.status === 'belum_sembuh' && App._hitungHariSakit) lines.push('⏱️ Durasi: Hari ke-' + App._hitungHariSakit(sakit.tglMulai));
-      if (sakit.diagnosis) lines.push('🩺 Keluhan/diagnosis: ' + asText(sakit.diagnosis));
-      if (sakit.penanganan) lines.push('💊 Penanganan awal: ' + asText(sakit.penanganan));
-      if (sakit.lampiran) lines.push('📷 Lampiran foto awal tersedia di aplikasi.');
-      const recent = (progress || []).slice(-5);
-      if (recent.length) {
-        lines.push('\n*🧾 PROGRES PENANGANAN*');
-        recent.forEach(p => lines.push('• ' + humanDateTime(p.tanggal, p.waktu, p.createdAt) + '\n  *' + asText(p.judul || 'Penanganan') + '* — ' + asText(p.isi || '-') + (p.lampiran ? '\n  📷 Ada lampiran foto' : '')));
-      }
-      if (!recent.length) lines.push('Progres penanganan: belum ada pembaruan tambahan.');
-      return lines.join('\n');
-    });
-    return (intro + '\n' + blocks.join('\n')).slice(0, 7200);
-  };
-
-  App._openWhatsAppText = function (text) {
-    App._openShareComposer('Bagikan Laporan',text);
-  };
-
-  App._shareSakitDetail = async function (sakitId) {
-    try {
-      if (navigator.onLine && FBSync.pullSakitProgress) await FBSync.pullSakitProgress(sakitId).catch(() => {});
-      const [sakit, progress] = await Promise.all([DB.g('catatanSakit', sakitId), this._sakitProgressList(sakitId)]);
-      if (!sakit) throw new Error('Catatan sakit tidak ditemukan');
-      const sn = await DB.g('santri', sakit.sntId);
-      const text = await this._buildSakitShareText([{sakit, sn, progress}]);
-      this._openShareComposer('Laporan Detail Sakit',text);
-    } catch (e) {
-      T('❌ Gagal menyiapkan data WhatsApp: ' + (e.message || e));
-    }
-  };
-
-  App._shareSakitWali = async function (sakitId) {
-    try {
-      if (navigator.onLine && FBSync.pullSakitProgress) await FBSync.pullSakitProgress(sakitId).catch(() => {});
-      const [sakit, progress] = await Promise.all([DB.g('catatanSakit', sakitId), this._sakitProgressList(sakitId)]);
-      if (!sakit) throw new Error('Catatan sakit tidak ditemukan');
-      const sn = await DB.g('santri', sakit.sntId);
-      const waNumber = String(sn?.waliWA || '').replace(/\D/g, '');
-      if (!waNumber) throw new Error('Nomor WhatsApp wali belum diisi');
-      const text = await this._buildSakitShareText([{sakit, sn, progress}], 'wali');
-      this._openShareComposer('Laporan untuk Wali', text, {waNumber});
-    } catch (e) {
-      T('❌ Gagal menyiapkan laporan wali: ' + (e.message || e));
-    }
-  };
-
-  App._shareSakitHariIni = async function () {
-    try {
-      const today = _todayLocal();
-      let [sakitAll, perAll, santri, notes] = await Promise.all([
-        DB.ga('catatanSakit'), DB.ga('perizinan'), DB.ga('santri'), DB.ga('catatanSantri')
-      ]);
-      if (navigator.onLine && FBSync.pullSakitProgress) {
-        const activeIds = (sakitAll || []).filter(s => s && !s.deleted && s.status === 'belum_sembuh' && s.tglMulai <= today).map(s => s.id);
-        await Promise.all(activeIds.map(id => FBSync.pullSakitProgress(id).catch(() => false)));
-        notes = await DB.ga('catatanSantri');
-      }
-      const santriById = mapBy(santri, 'id');
-      const sourceUtama = (sakitAll || []).filter(s => s && !s.deleted && s.status === 'belum_sembuh' && s.tglMulai <= today)
-        .map(sakit => ({ sakit, sn:santriById[sakit.sntId], progress:(notes || []).filter(n => n && !n.deleted && n.tipe === 'sakit_progress' && n.sourceSakitId === sakit.id).sort((a,b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)) }));
-      const known = new Set(sourceUtama.map(x => x.sakit.sntId));
-      const legacy = (perAll || []).filter(p => p && !p.deleted && this._isSakitIzin?.(p) && p.status === 'disetujui' && p.tglMulai <= today && p.tglSelesai >= today && p.sakitStatus !== 'sembuh' && !known.has(p.sntId))
-        .map(p => ({ sakit:{ status:'belum_sembuh', tglMulai:p.tglMulai, diagnosis:p.alasan || p.tipeIzin || 'Sakit', penanganan:'', id:p.id }, sn:santriById[p.sntId], progress:[] }));
-      const items = sourceUtama.concat(legacy).filter(x => x.sn);
-      if (!items.length) { T('Tidak ada data sakit aktif hari ini.'); return; }
-      const text = await this._buildSakitShareText(items);
-      this._openShareComposer('Laporan Sakit Hari Ini',text);
-    } catch (e) {
       T('❌ Gagal menyiapkan laporan sakit: ' + (e.message || e));
     }
   };
