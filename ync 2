@@ -1,0 +1,86 @@
+[33mbfa66ef[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m)[m fix attendance sync cache and health timeline
+[33meef165a[m fix sync 2
+[33mc490947[m fix sync
+[33m68b4f39[m peantrenku App
+[33m42500e2[m fix syncfonisation chat gpt and glm5.2
+[33mea76720[m fix logo2 tenant, rules storage
+[33m9420587[m fix login page, logo tenant login page tenant
+[33mb0ff2b2[m theme, edit rekap
+[33mde67319[m fix package json for vercel deploy
+[33m42e3d4d[m add pesantrenku module update v2
+[33mfda870a[m[33m ([m[1;32mtest-fcm-notifikasi[m[33m)[m fix push notification token cleanup anti spam
+[33mafe52ab[m redeploy with firebase service account env
+[33mec4b58d[m hotfix push notification token registration debug
+[33m66e73e6[m test fcm notifications and monthly archive
+[33md947d72[m[33m ([m[1;32mtest-hotfix-login[m[33m)[m test login fallback firebase storage hotfix
+[33m4125571[m[33m ([m[1;32mcodex/storage-arsip-bulanan[m[33m)[m Revert "Merge pull request #1 from mhmmdhlwt-rgb/codex/storage-arsip-bulanan"
+[33m628732b[m Merge pull request #1 from mhmmdhlwt-rgb/codex/storage-arsip-bulanan
+[33m01192bd[m add firebase storage photos and monthly archive export
+[33ma9e9604[m revise rekap export reports
+[33mc522e22[m fix absensi audit sync nfc rules export
+[33m19bc6e8[m docs: catat Fix G (master data realtime) di PATCHES.md
+[33m4fdac45[m feat: master data (santri, kegiatan, subKeg, kamar) jadi realtime
+[33m1d9fb5b[m docs: catat audit v20 (sync correctness + startup cost) di PATCHES.md
+[33m25d03e2[m perf: debounce pull dari _syncTrigger (1.5s coalescing)
+[33m5ef5613[m chore: hapus artefak testing playwright + tambah .gitignore
+[33m811438b[m perf: hilangkan double-read saat boot (17 store -> 8 store)
+[33m519ca3c[m fix: _syncTrigger sekarang benar-benar pull store on-demand
+[33m5511a85[m fix: urutan init Firestore, cacheSizeBytes, dan deteksi echo _syncTrigger
+[33me4b2912[m perbaiki sync antar device, oneshot listener ada 8 realtimedatabse, push always instan
+[33me11bc28[m add reset, rapi pengaturan
+[33m98d9d57[m fix auto lock pesenst error, add some details
+[33mbdf8013[m perbaikan bug status kehadiran
+[33m94fbbc9[m perbaikan bug status kehadiran, pemecahan file modular 14 bagian, penyempurnaan fitur pencarian dan uzur, serta peningkatan UI/UX dashboard
+[33m2b5588b[m realtime dtaabase fixed, udzur, sakit, keg and sub keg still 5 mnt
+[33mc0318f9[m fixex backup issue, push
+[33m7c2bb4d[m audit,oneshot listener 2, reset option, backup fix
+[33m4e3786b[m audited again by glm 5.2, fix firestore wasted read
+[33mf6b9eda[m audited by glm 5.2 agar hemat firestore
+[33m21f8b88[m fix bugs absensi, virtualisasi, export format
+[33m3fec8ab[m Fix rules, firestore
+[33m7f4a033[m Audit dan fixing lemot, one shot fixed, bugs
+[33m1e553c5[m Major update: new features, bug fixes, and Firestore optimization
+[33mdab6c5a[m Add files via upload
+[33mbfa66ef[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m)[m fix attendance sync cache and health timeline
+[33meef165a[m fix sync 2
+[33mc490947[m fix sync
+[33m68b4f39[m peantrenku App
+[33m42500e2[m fix syncfonisation chat gpt and glm5.2
+[33mea76720[m fix logo2 tenant, rules storage
+[33m9420587[m fix login page, logo tenant login page tenant
+[33mb0ff2b2[m theme, edit rekap
+[33mde67319[m fix package json for vercel deploy
+[33m42e3d4d[m add pesantrenku module update v2
+[33mfda870a[m[33m ([m[1;32mtest-fcm-notifikasi[m[33m)[m fix push notification token cleanup anti spam
+[33mafe52ab[m redeploy with firebase service account env
+[33mec4b58d[m hotfix push notification token registration debug
+[33m66e73e6[m test fcm notifications and monthly archive
+[33md947d72[m[33m ([m[1;32mtest-hotfix-login[m[33m)[m test login fallback firebase storage hotfix
+[33m4125571[m[33m ([m[1;32mcodex/storage-arsip-bulanan[m[33m)[m Revert "Merge pull request #1 from mhmmdhlwt-rgb/codex/storage-arsip-bulanan"
+[33m628732b[m Merge pull request #1 from mhmmdhlwt-rgb/codex/storage-arsip-bulanan
+[33m01192bd[m add firebase storage photos and monthly archive export
+[33ma9e9604[m revise rekap export reports
+[33mc522e22[m fix absensi audit sync nfc rules export
+[33m19bc6e8[m docs: catat Fix G (master data realtime) di PATCHES.md
+[33m4fdac45[m feat: master data (santri, kegiatan, subKeg, kamar) jadi realtime
+[33m1d9fb5b[m docs: catat audit v20 (sync correctness + startup cost) di PATCHES.md
+[33m25d03e2[m perf: debounce pull dari _syncTrigger (1.5s coalescing)
+[33m5ef5613[m chore: hapus artefak testing playwright + tambah .gitignore
+[33m811438b[m perf: hilangkan double-read saat boot (17 store -> 8 store)
+[33m519ca3c[m fix: _syncTrigger sekarang benar-benar pull store on-demand
+[33m5511a85[m fix: urutan init Firestore, cacheSizeBytes, dan deteksi echo _syncTrigger
+[33me4b2912[m perbaiki sync antar device, oneshot listener ada 8 realtimedatabse, push always instan
+[33me11bc28[m add reset, rapi pengaturan
+[33m98d9d57[m fix auto lock pesenst error, add some details
+[33mbdf8013[m perbaikan bug status kehadiran
+[33m94fbbc9[m perbaikan bug status kehadiran, pemecahan file modular 14 bagian, penyempurnaan fitur pencarian dan uzur, serta peningkatan UI/UX dashboard
+[33m2b5588b[m realtime dtaabase fixed, udzur, sakit, keg and sub keg still 5 mnt
+[33mc0318f9[m fixex backup issue, push
+[33m7c2bb4d[m audit,oneshot listener 2, reset option, backup fix
+[33m4e3786b[m audited again by glm 5.2, fix firestore wasted read
+[33mf6b9eda[m audited by glm 5.2 agar hemat firestore
+[33m21f8b88[m fix bugs absensi, virtualisasi, export format
+[33m3fec8ab[m Fix rules, firestore
+[33m7f4a033[m Audit dan fixing lemot, one shot fixed, bugs
+[33m1e553c5[m Major update: new features, bug fixes, and Firestore optimization
+[33mdab6c5a[m Add files via upload
